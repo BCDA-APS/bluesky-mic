@@ -15,6 +15,11 @@ class FastShutter(Device):
         fs = getattr(sg, f'io.fo{sg.det_keymap["FAST_SHUTTER"]}')
         fs.put("0")
 
+    def flyscan_enable(self):
+        sg = oregistry['softglue'] if "FAST_SHUTTER" in oregistry['softglue'].det_keymap else oregistry['softglue2']
+        fs = getattr(sg, f'io.fo{sg.det_keymap["FAST_SHUTTER"]}')
+        fs.put("enable")
+
     def enable(self):
         self._enabled = True
 

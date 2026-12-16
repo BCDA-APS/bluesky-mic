@@ -181,13 +181,9 @@ class SoftGlueZynq(Device):
     ### Functions
 
     def reset(self):
-        # Repeated it on purpose to clear ScalToStream 1 FIFO CT
-        # self.buffer_1.in_signal.put("1!")
-        # self.buffer_1.in_signal.put("1!")
+        # Make sure to not send more than one RESET command sequentially.
         self.buffer_1.in_signal.set("1!").wait()
-        time.sleep(0.1)
-        self.buffer_1.in_signal.set("1!").wait()
-        time.sleep(0.1)
+        time.sleep(0.5)
 
 
     def enable_detector_trigger(self, detector_name, det_keymap=None):
@@ -276,17 +272,39 @@ class Dtacq(SoftGlueZynq):
         # self.dma.clear_button.put(1)
         # self.dma.clear_buffer.put(1)
         self.dma.enable.set(1).wait()
+        time.sleep(0.1)
         self.dma.clear_button.set(1).wait()
+        time.sleep(0.1)
         self.dma.clear_buffer.set(1).wait()
+        time.sleep(0.1)
     
-    def trigger(self):
-        def check_bi(*, old_value, value, **kwargs):
-            return (old_value == 1 and value == 0)
+    # def trigger(self):
+    #     def check_bi(*, old_value, value, **kwargs):
+    #         return (old_value == 1 and value == 0)
         
+    #     self.and_1.in_2.put("1")
+    #     self.buffer_4.in_signal.put("1")
+    #     time.sleep(0.1)
+    #     status = SubscriptionStatus(self.flip_flop_1.out_bi, check_bi)
+    #     return status
+
+    def trigger(self):
+        ff = self.flip_flop_1.out_bi
+        t0 = time.monotonic()
+        seen_high = False
+        logger.debug("softglue trigger: DFF-1 OUT before start = %s", ff.get())
+
+        def check(*, old_value, value, **kwargs):
+            nonlocal seen_high
+            logger.debug("DFF-1 OUT %s -> %s at +%.3f s", old_value, value, time.monotonic() - t0)
+            if value == 1:
+                seen_high = True
+                return False
+            return seen_high and value == 0
+
+        status = SubscriptionStatus(ff, check, run=False)   # no stale replay
         self.and_1.in_2.put("1")
         self.buffer_4.in_signal.put("1")
-        time.sleep(0.1)
-        status = SubscriptionStatus(self.flip_flop_1.out_bi, check_bi)
         return status
 
     def stop(self):
@@ -331,7 +349,7 @@ class Dtacq(SoftGlueZynq):
             self.ram_enable,
             "0",
         )
-        yield from sleep(0.001)
+        yield from sleep(0.1)
 
         for i, j in enumerate(array):
             self.mem_address.put(i)

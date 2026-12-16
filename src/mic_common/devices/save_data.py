@@ -30,7 +30,7 @@ class SaveDataMic(SaveData):
         """Update the next file name based on scan number."""
         next_scan_number = str(self.get().next_scan_number).zfill(4)
         self.next_file_name = f"{self.get().base_name}{next_scan_number}.mda"
-        logger.info(f"Next mda file is: {self.next_file_name}")
+        logger.debug(f"Next mda file is: {self.next_file_name}")
 
     def generate_det_path(self, det_name):
         base_path = self.file_system.get()
@@ -44,11 +44,11 @@ class SaveDataMic(SaveData):
                                 'Raw', 
                                 f'Scan_{scan_number:04d}', 
                                 det_name.upper())
-        logger.info(f"Setting up {det_name} to have data saved at {det_path}")
+        logger.debug(f"Setting up {det_name} to have data saved at {det_path}")
         if not os.path.exists(det_path):
             try:
                 os.makedirs(det_path)
-                logger.info(f"Directory '{det_path}' created for {det_name}.")
+                logger.debug(f"Directory '{det_path}' created for {det_name}.")
             except Exception as e:
                 logger.error(
                     f"Failed to create directory '{det_path}' for {det_name}: {e}"

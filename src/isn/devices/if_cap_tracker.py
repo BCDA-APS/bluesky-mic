@@ -61,7 +61,7 @@ class IfCapTracker(Device):
     caps = DynamicDeviceComponent(_cap_fields())
     acq_start = Component(EpicsSignal, ':SG:ADC_START_CVT_Signal')
 
-    buffer1 = Component(EpicsSignal, ':SG:BUFFER-1_N_Signal', kind='config')
+    buffer1 = Component(EpicsSignal, ':SG:BUFFER-1_IN_Signal', kind='config')
 
     if_tracker_1 = DynamicDeviceComponent(_interferometer_tracker(1))
     if_tracker_2 = DynamicDeviceComponent(_interferometer_tracker(2))

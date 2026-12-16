@@ -19,7 +19,7 @@ softglue = oregistry["softglue"]
 softglue2 = oregistry["softglue2"]
 sample = oregistry["sample"]
 socketserver = oregistry["socketserver"]
-socketserver2 = oregistry["socketserver2"]
+scalar = oregistry["scalar"]
 savedata = oregistry["savedata"]
 eshutter = oregistry["eshutter"]
 fast_shutter = oregistry["fast_shutter"]
@@ -103,8 +103,10 @@ def flyscan(
 
     # --- Defining flying sequence --- #
 
+    run_open = False
+
     def fly():
-    
+        nonlocal run_open
         # Temporarily fixed parameter:
         snake_npts = 1000
 
@@ -137,6 +139,7 @@ def flyscan(
         softglue2.io.fi12.put('ck1MHz2')
 
         softglue.stop()
+        yield from bps.sleep(0.1)
         softglue.reset()
         softglue.clear_output_fields(exception=[5, 6, 7, 8])
         softglue2.clear_output_fields()
@@ -247,6 +250,9 @@ def flyscan(
         softglue.up_down_counter_1.preset.put(x_npts_ + 1)
         softglue.up_down_counter_1.load.put("1!")
         softglue.up_down_counter_1.updown.put("0")
+
+        yield from bps.sleep(0.1)
+        softglue.up_down_counter_1.load.put("1!")
 
 
         # --- Defining absolute scale for y --- #
@@ -360,10 +366,10 @@ def flyscan(
         socketserver.trigger()
         yield from bps.sleep(1)
 
-        socketserver2.setup_flyscan_mode(hdf_images=interferometry_per_line)
-        socketserver2.stage()
+        scalar.setup_flyscan_mode(hdf_images=images_per_line)
+        scalar.stage()
         yield from bps.sleep(1)
-        socketserver2.trigger()
+        scalar.trigger()
         yield from bps.sleep(1)
 
         # --- Arm detectors --- #
@@ -404,21 +410,28 @@ def flyscan(
 
         yield from bps.open_run(md={"plan_args": plan_args})
 
+        fast_shutter.flyscan_enable()
+
+        run_open = True
+
         yield from bps.checkpoint()
 
-        logger.debug("Opening shutter.")
+        # logger.debug("Opening shutter.")
 
-        yield from abs_set(eshutter, "open", wait=True)
+        # yield from abs_set(eshutter, "open", wait=True)
 
-        yield from bps.sleep(3)
+        # yield from bps.sleep(3)
 
-        fast_shutter.open()
-
-        yield from bps.sleep(0.1)
+        
 
         # --- Start softglue --- #
 
         softglue.prepare()
+
+        # fast_shutter.open()
+        
+        
+        yield from bps.sleep(0.1)
 
         logging.info("Takeoff!")
 
@@ -426,13 +439,13 @@ def flyscan(
 
     def cleanup():
 
+        yield from bps.sleep(0.1)
+
         logger.info("Flyscan done. Disarming detectors and returning to original position.")
 
         # --- Close shutter ---#
 
-        logger.debug("Closing shutter.")
-
-        yield from abs_set(eshutter, "close", wait=True)
+        logger.debug("Closing fast shutter.")
 
         fast_shutter.close()
 
@@ -453,7 +466,10 @@ def flyscan(
             softglue2.scal_to_stream_1.flush.put("1!")
             yield from sleep(0.1)
 
-        socketserver2.unstage()
+        # We leave sufficient time for the socket server to finish acquiring the last images before unstaging it
+        yield from sleep(3)
+
+        scalar.unstage()
         
 
         logger.debug("Returning to original positions.")
@@ -479,18 +495,22 @@ def flyscan(
 
         softglue.up_down_counter_1.load.put("1!")
         softglue.stop()
+        yield from bps.sleep(0.1)
         softglue.reset()
         softglue.clear_output_fields()
+        yield from bps.sleep(0.1)
         softglue2.reset()
-        softglue.up_down_counter_1.load.put("1!")
-        softglue.stop()
-        softglue.reset()
-        softglue.clear_output_fields(exception=[5, 6, 7, 8])
-        softglue2.reset()
+
+        # softglue.up_down_counter_1.load.put("1!")
+        # softglue.stop()
+        # softglue.reset()
+        # softglue.clear_output_fields(exception=[5, 6, 7, 8])
+        # softglue2.reset()
         # Redundant cleanup to ensure softglue is stopped and cleared.
 
         logger.debug("Performing softglue cleanup.")
 
-        yield from bps.close_run()
+        if run_open:
+            yield from bps.close_run()
 
     yield from bpp.finalize_wrapper(fly(), cleanup())

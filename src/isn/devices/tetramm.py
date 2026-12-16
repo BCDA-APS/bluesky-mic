@@ -12,10 +12,80 @@ from .mic_ad_mixins import MicHDF5
 from time import sleep
 import datetime
 import logging
+import math
 from mic_common.utils.writeDetH5 import write_det_h5
 logger = logging.getLogger(__name__)
 
-TETRAMMCLOCK = 100000 #in Hz
+# --- TetrAMM / quadEM timing limits (see quadEM drvTetrAMM.cpp) --- #
+TETRAMMCLOCK = 100000  # Raw ADC rate in Hz (10 us per raw value)
+VPR_MIN = 5  # Minimum ValuesPerRead in binary read format
+VPR_MAX = 100000  # Maximum ValuesPerRead (driver MAX_VALUES_PER_READ) -> 1 s/sample
+VPR_PREFERRED = 100  # Preferred ValuesPerRead: 1 ms samples (granularity vs IOC load)
+NUM_AVERAGE_MAX = 2048  # IOC ring buffer size (drvTetrAMMConfigure RING_SIZE)
+
+
+def compute_tetramm_timing(
+    acq_time: float,
+    vpr_preferred: int = VPR_PREFERRED,
+    num_average_max: int = NUM_AVERAGE_MAX,
+):
+    """
+    Split a requested acquisition time into device sampling and IOC averaging.
+
+    The TetrAMM averages ``ValuesPerRead`` raw 100 kHz values in hardware to
+    produce one sample; the IOC then averages ``NumAverage`` samples (held in
+    its ring buffer) into one reading::
+
+        reading_time = NumAverage * ValuesPerRead / TETRAMMCLOCK
+
+    Hardware averaging is lossless, so samples of ``vpr_preferred`` raw values
+    are used and only grown when needed to keep ``NumAverage`` within the
+    ring buffer.
+
+    Parameters:
+        acq_time (float): Requested acquisition time in seconds.
+        vpr_preferred (int): Preferred ValuesPerRead.
+        num_average_max (int): Maximum NumAverage (IOC ring buffer size).
+
+    Returns:
+        tuple: (values_per_read, num_average, actual_time)
+    """
+    t_min = VPR_MIN / TETRAMMCLOCK
+    t_max = VPR_MAX * num_average_max / TETRAMMCLOCK
+    if acq_time < t_min:
+        logger.warning(
+            f"TetrAMM: requested time {acq_time}s below minimum {t_min}s; using {t_min}s."
+        )
+        acq_time = t_min
+    elif acq_time > t_max:
+        logger.warning(
+            f"TetrAMM: requested time {acq_time}s above maximum {t_max}s; using {t_max}s."
+        )
+        acq_time = t_max
+
+    raw_total = max(VPR_MIN, int(round(acq_time * TETRAMMCLOCK)))
+
+    if raw_total < vpr_preferred:
+        vpr = raw_total  # A single sample covers the whole request
+    else:
+        vpr = max(vpr_preferred, math.ceil(raw_total / num_average_max))
+    vpr = min(max(vpr, VPR_MIN), VPR_MAX)
+
+    # Look for an exact divisor near vpr so the requested time is met exactly.
+    for candidate in range(vpr, min(VPR_MAX, 2 * vpr) + 1):
+        if raw_total % candidate == 0 and raw_total // candidate <= num_average_max:
+            vpr = candidate
+            break
+
+    num_average = max(1, min(num_average_max, int(round(raw_total / vpr))))
+    actual_time = num_average * vpr / TETRAMMCLOCK
+
+    if abs(actual_time - acq_time) > 0.01 * acq_time:
+        logger.info(
+            f"TetrAMM: requested {acq_time}s, achievable {actual_time}s "
+            f"(ValuesPerRead={vpr}, NumAverage={num_average})."
+        )
+    return vpr, num_average, actual_time
 
 
 class MyTetrAMM(TetrAMM):
@@ -44,6 +114,8 @@ class MyTetrAMM(TetrAMM):
         self._fast_trigger = False
         self._flysetup = False
         self._dwell_time_fraction = 0.9
+        self.vpr_preferred = VPR_PREFERRED
+        self.num_average_max = NUM_AVERAGE_MAX
         # self.setup_internal_trigger()
 
         # Mark some components as "config" so they do not appear on data rows.
@@ -78,6 +150,21 @@ class MyTetrAMM(TetrAMM):
         self.stage_sigs["trigger_mode"] = 2 # Ext. bulb
         self.stage_sigs["acquire_mode"] = "Multiple"
         vals_per_read = int(TETRAMMCLOCK*acq_time*self._dwell_time_fraction)
+        if vals_per_read > VPR_MAX:
+            max_sample = VPR_MAX / TETRAMMCLOCK
+            logger.warning(
+                f"{self.name}: dwell {acq_time:.3f}s exceeds the maximum TetrAMM "
+                f"sample time ({max_sample:.2f}s); using ValuesPerRead={VPR_MAX}. "
+                f"Up to ~{acq_time - max_sample:.3f}s of each trigger will not be integrated."
+            )
+            vals_per_read = VPR_MAX
+        elif vals_per_read < VPR_MIN:
+            logger.warning(
+                f"{self.name}: dwell {acq_time*1e6:.1f}us is shorter than the minimum "
+                f"TetrAMM sample time ({VPR_MIN / TETRAMMCLOCK * 1e6:.0f}us); using "
+                f"ValuesPerRead={VPR_MIN}. Samples may not fit within each trigger."
+            )
+            vals_per_read = VPR_MIN
         self.stage_sigs["values_per_read"] = vals_per_read
         self.stage_sigs["num_acquire"] = num_images
         self.stage_sigs["acquire"] = 1
@@ -137,7 +224,26 @@ class MyTetrAMM(TetrAMM):
                 current_dic[i].kind = "normal"
 
     def set_acquire_time(self, acq_time):
-        pass
+        """
+        Set the internal-trigger acquisition time (seconds).
+
+        Chooses ValuesPerRead (hardware averaging) and AveragingTime (IOC
+        averaging) via ``compute_tetramm_timing`` and returns the actual,
+        quantized acquisition time.
+        """
+        vpr, num_average, actual_time = compute_tetramm_timing(
+            acq_time,
+            vpr_preferred=self.vpr_preferred,
+            num_average_max=self.num_average_max,
+        )
+        # ValuesPerRead first: the IOC derives NumAverage from both values.
+        self.values_per_read.set(vpr).wait(10)
+        self.averaging_time.set(actual_time).wait(10)
+        logger.debug(
+            f"{self.name}: ValuesPerRead={vpr}, NumAverage={num_average}, "
+            f"AveragingTime={actual_time}s"
+        )
+        return actual_time
 
     def write_master_h5(
         self,

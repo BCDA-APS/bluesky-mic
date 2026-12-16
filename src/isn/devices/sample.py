@@ -47,8 +47,11 @@ class ServoMotor(EpicsMotorServoMixin, EpicsMotor):
 
     def set(self, value, **kwargs):
         if not self.enabled:
+            self.sync.put(1)
             self.enable()
         return super().set(value, **kwargs)
+
+    sync = Component(EpicsSignal, ".SYNC", kind="config")
 
 
 class FineYMotor(EpicsMotor):
@@ -63,6 +66,7 @@ class FineYMotor(EpicsMotor):
         y_motor = self.parent.y
         if y_motor.enabled:
             y_motor.disable()
+            sleep(0.1)
         return super().set(value, **kwargs)
 
 
@@ -72,6 +76,9 @@ class EpicsMotorWithTweak(EpicsMotor):
     tweak_forward = Component(EpicsSignal, ".TWF", kind="config")
     tweak_reverse = Component(EpicsSignal, ".TWR", kind="config")
 
+class EpicsMotorWithBacklash(EpicsMotor):
+
+    backlash = Component(EpicsSignal, ".BDST", kind="config")
 
 class CorTheta(Device):
     """
@@ -143,11 +150,11 @@ class CorTheta(Device):
             new_readings[key]['value'] /= 100
 
 
-        logger.info("New capacitance sensor readings (mm):")
+        logger.debug("New capacitance sensor readings (mm):")
         for key, value in new_readings.items():
-            logger.info(f"  {key}: {value['value']}")
+            logger.debug(f"  {key}: {value['value']}")
 
-        # 3. Compute deltas for the first 3 sensors
+        # 3. Compute deltas for the available sensors
         c1 = new_readings['if_cap_tracker_caps_cap1']['value'] - sample.cap1.get()
         c2 = new_readings['if_cap_tracker_caps_cap2']['value'] - sample.cap2.get()
         c3 = new_readings['if_cap_tracker_caps_cap3']['value'] - sample.cap3.get()
@@ -157,7 +164,7 @@ class CorTheta(Device):
 
         Dyscf = 127.291
 
-        logger.info(f"Capacitance sensor deltas (mm): c1={c1}, c2={c2}, c3={c3}")
+        logger.debug(f"Capacitance sensor deltas (mm): c1={c1}, c2={c2}, c3={c3}")
 
         # 4. Compute Dx and Dz
         angles_rad = [np.radians(a) for a in self._CAP_ANGLES_DEG]
@@ -168,7 +175,7 @@ class CorTheta(Device):
 
         x_wobble = -1*((c7 - c5) * Dyscf/71)
 
-        logger.info(f"X stage corrections (mm): Runout={x_runout}, Wobble={x_wobble}")
+        logger.debug(f"X stage corrections (mm): Runout={x_runout}, Wobble={x_wobble}")
 
         z_runout = -1*((-c1 * np.sin(angles_rad[0])
                         -c2 * np.sin(angles_rad[1])
@@ -176,13 +183,13 @@ class CorTheta(Device):
 
         z_wobble = -1*((c6-(c5 + c7)/2) * Dyscf/35.5)
 
-        logger.info(f"Z stage corrections (mm): Runout={z_runout}, Wobble={z_wobble}")
+        logger.debug(f"Z stage corrections (mm): Runout={z_runout}, Wobble={z_wobble}")
 
         Dx = x_runout + x_wobble
         
         Dz = z_runout + z_wobble
         
-        logger.info(f"Calculated corrections (mm): Dx={Dx}, Dz={Dz}")
+        logger.debug(f"Calculated corrections (mm): Dx={Dx}, Dz={Dz}")
 
         return Dx, Dz
 
@@ -262,9 +269,9 @@ class Sample(Device):
     query = FormattedComponent(EpicsSignal, "{aero_prefix}"+"userStringSeq3.PROC")
     query_output = FormattedComponent(EpicsSignalRO, "{aero_prefix}"+"pi:c0:asyn.TINP")
 
-    theta = FormattedComponent(EpicsMotor, "{micronix_prefix}"+"m1") #TODO: We need to create an offsetable component that we can use to calibrate sample to sample the real theta position.
-    mic_x = FormattedComponent(EpicsMotor, "{micronix_prefix}"+"m3")
-    mic_z = FormattedComponent(EpicsMotor, "{micronix_prefix}"+"m2")
+    theta = FormattedComponent(EpicsMotorWithBacklash, "{micronix_prefix}"+"m1") #TODO: We need to create an offsetable component that we can use to calibrate sample to sample the real theta position.
+    mic_x = FormattedComponent(EpicsMotor, "{micronix_prefix}"+"m2")
+    mic_z = FormattedComponent(EpicsMotor, "{micronix_prefix}"+"m3")
 
     cor_theta = Component(CorTheta, '')
 
@@ -301,8 +308,11 @@ class Sample(Device):
                 continue
             sleep(2)
 
-        vals = [int(i[-1]) for i in strings]
-        return vals == [4, 4, 4] #4 is analog control, 0 is digital
+        try:
+            vals = [int(i[-1]) for i in strings]
+            return vals == [4, 4, 4] #4 is analog control, 0 is digital
+        except:
+            return True
 
 
     def enable_analog_control(self):

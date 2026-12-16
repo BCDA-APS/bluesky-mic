@@ -287,7 +287,7 @@ devices (`rp100`, `mp240`, `lcrmeter`, `strain_cap`), the high-pressure GE contr
 | `robot.py` | `RobotArmPositioner` | `PVPositioner` for the 19-ID robot arm (setpoint / readback / MC-done / EXE / CMD). |
 | `mic_ad_mixins.py` | `MicHDF5`, `MicStatsPlugin`, `MicCodecPlugin`, `VortexDetectorCam` | AreaDetector mixins. `MicHDF5.stage()` is where per-scan detector paths get set. |
 | `fast_shutter.py` | `FastShutter` | Logic-only device; resolves which SoftGlue board owns `FAST_SHUTTER` and toggles that FO channel. |
-| `tetramm.py` | `MyTetrAMM` | Caen TetrAMM picoammeter with stats plugins and `MicHDF5`. |
+| `tetramm.py` | `MyTetrAMM`, `compute_tetramm_timing` | Caen TetrAMM picoammeter with stats plugins and `MicHDF5`. `set_acquire_time` splits time between hardware and IOC averaging; fly dwell is clamped to the 1 s/sample limit with a warning — see §9. |
 | `andor.py` | `Andor`, `AndorCam`, `Trigger` | Andor camera (XEOL); all plugins disabled on stage by default, `enable_plugins()` to opt in. Uses `WindowsHDF5`. |
 | `micronix.py` | `Micronix` | `PseudoPositioner` over the Micronix controller. |
 | `mono.py`, `hhl_mirrors.py`, `lateral_mirror.py`, `bda.py`, `diamond_window.py`, `filters.py`, `flag.py`, `bpm.py`, `undulators.py`, `bleps.py`, `hutch.py`, `xrayeye.py`, `ivm.py`, `cryo.py`, `rayspec.py`, `labjack.py`, `strain.py`, `ge_controller.py`, `my_motor_bundle.py`, `positioner_stream.py` | Beamline optics, diagnostics, environment, and sample-environment devices. Most are currently unloaded but functional. |
@@ -483,6 +483,23 @@ Every detector class in this repo implements the same informal interface, and pl
   ROI totals; `Me7Xspress3` = 7 channels, `RayspecXspress3` = 12 channels.
 * **SocketServer**: no cam; `Trigger.trigger()` puts `hdf1.capture = 1`; `unstage()` sleeps 4 s
   first so the autosave buffer does not restart capture.
+* **TetrAMM** (`isn/devices/tetramm.py`, quadEM driver). Timing model: the meter averages
+  `ValuesPerRead` raw 100 kHz values in hardware into one *sample*
+  (`SampleTime = ValuesPerRead × 10 µs`); the IOC averages
+  `NumAverage = round(AveragingTime / SampleTime)` samples (held in its ring buffer) into one
+  *reading*; `NumAcquire` readings are taken in `Multiple` mode. Limits (module constants):
+  `VPR_MIN = 5`, `VPR_MAX = 100000` (1 s/sample), `NUM_AVERAGE_MAX = 2048` (IOC `RING_SIZE`
+  default — confirm against the IOC st.cmd).
+  * internal/step: `set_acquire_time(t)` uses the pure helper `compute_tetramm_timing(t)`, which
+    prefers 1 ms samples (`VPR_PREFERRED = 100`), grows `ValuesPerRead` only to keep
+    `NumAverage ≤ num_average_max`, searches for an exact divisor, writes `values_per_read` then the
+    quantized `averaging_time`, and returns the actual time. Range ≈ 50 µs – 2048 s (clamped with a
+    warning). `vpr_preferred` / `num_average_max` are per-instance attributes.
+  * fly: `setup_flyscan_mode` uses `Ext. bulb` (`trigger_mode = 2`, `AveragingTime` ignored; the
+    driver averages all samples between gate edges) with
+    `ValuesPerRead = 1e5 × dwell × _dwell_time_fraction (0.9)` → ~1 sample per gate. Values above
+    `VPR_MAX` (dwell ≳ 1.11 s) are clamped with a `logger.warning` that part of each trigger is not
+    integrated, instead of failing the plan; values below `VPR_MIN` are clamped up likewise.
 
 **`MicHDF5.stage()` is where file naming happens** (`isn/devices/mic_ad_mixins.py`). On every
 stage it looks up `savedata`, calls `savedata.generate_det_path(parent.name.upper())`, and sets

@@ -4,8 +4,10 @@ from ophyd import ADComponent
 from ophyd import Component
 from ophyd import EpicsSignal
 from ophyd import EpicsSignalWithRBV
+from ophyd import Kind
 from ophyd.areadetector import Xspress3DetectorCam
 from ophyd.areadetector.plugins import HDF5Plugin
+from ophyd.areadetector.plugins import ROIPlugin
 from ophyd.areadetector.plugins import StatsPlugin
 from ophyd.areadetector.plugins import PluginBase
 
@@ -61,6 +63,23 @@ class MicStatsPlugin(StatsPlugin):
         self.total.kind = 'hinted'
 
     _default_read_attrs = ('total',)
+
+
+class MicROIPlugin(ROIPlugin):
+    """ROIPlugin that records its X/Y start (MinX/MinY) and size (SizeX/SizeY) on every read.
+
+    Read (not configuration) signals are used because the NeXus writer only stores event
+    stream data, not descriptor configuration.
+    """
+
+    _default_read_attrs = ('min_xyz', 'size')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only X and Y are relevant for 2-D camera images; drop Z from the readings.
+        # (Setting dotted names in _default_read_attrs is unreliable in ophyd, hence kinds here.)
+        self.min_xyz.min_z.kind = Kind.omitted
+        self.size.z.kind = Kind.omitted
 
 
 class MicCodecPlugin(PluginBase):

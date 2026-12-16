@@ -15,6 +15,7 @@ isn.devices.hhl_mirrors.HHL_Mirrors:
 isn.devices.mono.Mono:
 - name: mono
   prefix: 19idDCM
+  labels: ["baseline"]
 
 isn.devices.lateral_mirror.Lateral_Mirror:
 - name: lateral_mirror
@@ -48,10 +49,10 @@ isn.devices.bda.BDA:
   labels: ["baseline"]
 
 
-# isn.devices.diamond_window.Diamond_Window:
-# - name: diamond
-#   prefix: "19idACS"
-#   labels: ["baseline"]
+isn.devices.diamond_window.Diamond_Window:
+- name: diamond
+  prefix: "19idACS"
+  labels: ["baseline"]
 
 
 isn.devices.tetramm.MyTetrAMM:
@@ -70,10 +71,10 @@ isn.devices.tetramm.MyTetrAMM:
   port_name: "TetrAMM3"
   labels: ["detector"]
 
-- name: tetramm4
-  prefix: "19idSFT4:T4:"
-  port_name: "TetrAMM4"
-  labels: ["detector"]
+# - name: tetramm4
+#   prefix: "19idSFT4:T4:"
+#   port_name: "TetrAMM4"
+#   labels: ["detector"]
 
 isn.devices.bpm.MyBPM:
 - name: bpm_c
@@ -132,17 +133,17 @@ isn.devices.kb.KB:
   labels: ["baseline"]
 
 isn.devices.flag.Flag:
-# - name: flag_a
-#   flag_prefix: "19idFlag1:"
-#   motor_prefix: "19idMR:m6"
-#   in_position: 0
-#   out_position: 20.9
+- name: flag_a
+  flag_prefix: "19idFlag1:"
+  motor_prefix: "19idMR:m6"
+  in_position: 0
+  out_position: 20.9
 
-# - name: flag_dcm
-#   flag_prefix: "19idBFLY1:"
-#   motor_prefix: "19idDCM:m3"
-#   in_position: 3
-#   out_position: 16.5
+- name: flag_dcm
+  flag_prefix: "19idBFLY1:"
+  motor_prefix: "19idDCM:m3"
+  in_position: 3
+  out_position: 18
 
 - name: flag_c
   flag_prefix: "19idBFLY2:"
@@ -151,11 +152,11 @@ isn.devices.flag.Flag:
   out_position: 0
 
 
-# - name: flag_e1
-#   flag_prefix: "19ide1:"
-#   motor_prefix: "19idMMC:m6"
-#   in_position: -20
-#   out_position: 0
+- name: flag_e1
+  flag_prefix: "19idBFLY7:"
+  motor_prefix: "19idMMC:m6"
+  in_position: -20
+  out_position: 0
 
 # - name: flag_e2
 #   flag_prefix: "19ide2:"
@@ -163,16 +164,16 @@ isn.devices.flag.Flag:
 #   in_position: -20
 #   out_position: 0
 
-# - name: xeye
-#   flag_prefix: "19idXEYE:"
-#   motor_prefix: "19idXEYE:m1"
-#   in_position: 0.03
-#   out_position: -200
+- name: xeye
+  flag_prefix: "19idXEYE:"
+  motor_prefix: "19idXEYE:m1"
+  in_position: 0.03
+  out_position: -200
 
-# isn.devices.ivm.Ivm:
-# - name: ivm
-#   prefix: "19idIVM:"
-#   labels: ["baseline"]
+isn.devices.ivm.Ivm:
+- name: ivm
+  prefix: "19idIVM:"
+  labels: ["baseline"]
 
 # isn.devices.cryo.Cryo:
 # - name: cryo
@@ -202,7 +203,7 @@ isn.devices.socketserver.SocketServer:
 - name: socketserver
   prefix: "19idSGSocket:"
 
-- name: socketserver2
+- name: scalar
   prefix: "19idSGSocket2:"
 
 # isn.devices.andor.Andor:
@@ -213,9 +214,9 @@ isn.devices.hutch.HutchTemp:
 - name: hutch_temp
   prefix: "BL19ID-Metasys:"
 
-# isn.devices.filters.APSFilter:
-# - name: filters
-#   prefix: "19idBC:filter:"
+isn.devices.filters.APSFilter:
+- name: filters
+  prefix: "19idBC:filter:"
 
 # isn.devices.rayspec.Rayspec:
 # - name: rayspec_base
@@ -225,10 +226,18 @@ isn.devices.hutch.HutchTemp:
 # - name: labjack_kb
 #   prefix: "19idKB:LJT8:1:"
 
-# isn.devices.fast_shutter.FastShutter:
-# - name: fast_shutter
-#   prefix: ""
+isn.devices.fast_shutter.FastShutter:
+- name: fast_shutter
+  prefix: ""
 
+isn.devices.counter.Counter:
+- name: counter
+  prefix: "19idCTR:scaler1"
+
+isn.devices.motor_bundle.make_motor_bundle:
+- name: wavefront
+  prefix: "19idUSER"
+  motors: {x: m2, y: m3}
 
 # ### Strain devices ###
 
@@ -314,9 +323,11 @@ isn.devices.hutch.HutchTemp:
 #   read_pv: 19ID:BLEPS:SES_CLOSED
 #   labels: ["pss-shutter"]
 
-# # # isn.devices.my_motor_bundle.MyMotorBundle:
+# # # isn.devices.motor_bundle.make_motor_bundle:
 # # # - name: xz_motor
 # # #   prefix: 19idBLUE
+# # #   motors: {x: m1, z: m3}
+# # #   labels: ["motors"]
 
 # # # mic_common.devices.xspress3.Xspress3:
 # # # - name: xrf_me7

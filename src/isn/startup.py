@@ -217,9 +217,10 @@ from .utils.acquire_time import set_acquire_time
 from .utils.hutch_light import light_switch
 from .utils.wax import wax
 
-# redefining logger to fix the issues that arise when we use the DM
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
+# # redefining logger to fix the issues that arise when we use the DM
+# logger = logging.getLogger(__name__)
+# logger.setLevel(logging.DEBUG)
+logging.getLogger().setLevel(logging.BSDEV)
 
 
 from mictools.load_data import *
